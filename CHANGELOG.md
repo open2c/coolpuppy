@@ -1,6 +1,23 @@
 # Release notes
 
-## [Upcoming release](https://github.com/open2c/coolpuppy/compare/v1.1.0...HEAD)
+## [v1.2.0](https://github.com/open2c/coolpuppy/compare/v1.1.0...v1.2.0)
+
+Much faster pair generation, a set of bug fixes (several of which changed results),
+support for current pandas/numpy/matplotlib, and refreshed example notebooks.
+The pileup file format is unchanged.
+
+### Behaviour changes when upgrading from v1.1.0
+* Requires Python >= 3.10
+* Pileups that use `extra_sum_funcs` (e.g. per-snippet TAD scores) over several
+  regions, and domain score / local enrichment with `rescale_flank != 1`, were wrong
+  before and now give different (correct) values (#146, #161)
+* Seeded shifted controls give different, but now reproducible, values than v1.1.0;
+  trans shifted controls shift both anchors
+* With expected and `ooe=False`, expected is averaged only over valid pixels
+* Groups/stripes from pileups of bed pairs may come out in a different row order
+* All other pileup results are the same as v1.1.0 (checked to ~1e-14 for 12
+  configurations: bed, bedpe, local, rescaled, trans, by strand/distance, groupby,
+  with/without expected)
 
 ### Performance
 * Pairwise combinations of bed features are now generated with a vectorised search
@@ -66,7 +83,7 @@
   which fails with pandas 3. Removed the pandas/matplotlib upper pins. Distance band
   labels are plain numbers with numpy 2 (not `np.int64(...)`)
 
-## [v1.1.0] (https://github.com/open2c/coolpuppy/compare/v1.0.0...v1.1.0)
+## [v1.1.0](https://github.com/open2c/coolpuppy/compare/v1.0.0...v1.1.0)
 
 * Added `ignore_group_order` and `--ignore_group_order` argument to flip and combine groups when using groupby, i.e. combining e.g. group1-group2 and group2-group1
 
