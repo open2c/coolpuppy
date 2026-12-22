@@ -52,7 +52,8 @@ def norm_cis(amap, i=3):
 
     """
     if i > 0:
-        return amap / np.nanmean((amap[0:i, 0:i] + amap[-i:, -i:])) * 2
+        corners = np.concatenate((amap[:i, :i], amap[-i:, -i:]))
+        return amap / np.nanmean(corners)
     else:
         return amap
 
