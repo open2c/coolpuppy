@@ -66,7 +66,8 @@ def get_enrichment(amap, n):
     amap : 2D array
         Pileup.
     n : int
-        Side of the central square to use.
+        Side of the central square to use. If the margins cannot be equal,
+        leave the extra pixel on the bottom and right.
 
     Returns
     -------
@@ -74,10 +75,10 @@ def get_enrichment(amap, n):
         Mean of the pixels in the central square.
 
     """
-    c = amap.shape[0] // 2
-    if c < n:
-        raise ValueError(f"Central pixel value {n} is too large, can be maximum {c}")
-    return np.nanmean(amap[c - n // 2 : c + n // 2 + 1, c - n // 2 : c + n // 2 + 1])
+    if not 1 <= n <= min(amap.shape):
+        raise ValueError(f"Central square side must be between 1 and {min(amap.shape)}")
+    row, col = ((size - n) // 2 for size in amap.shape)
+    return np.nanmean(amap[row : row + n, col : col + n])
 
 
 def _flank_pixels(size, flank):
