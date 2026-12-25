@@ -296,7 +296,8 @@ def bin_distance(snip, band_edges="default"):
     if isinstance(band_edges, str) and band_edges == "default":
         band_edges = np.append([0], 50000 * 2 ** np.arange(30))
     band_edges = np.asarray(band_edges).tolist()
-    i = np.searchsorted(band_edges, snip["distance"])
+    # side="right" so that a band includes its lower edge, as in bin_distance_intervals
+    i = np.searchsorted(band_edges, snip["distance"], side="right")
     snip["distance_band"] = tuple(band_edges[i - 1 : i + 1])
     return snip
 
