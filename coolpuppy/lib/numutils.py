@@ -164,6 +164,8 @@ def get_insulation_strength(amap, ignore_central=0, ignore_diags=2):
         Insulation strength.
 
     """
+    if ignore_diags and np.issubdtype(amap.dtype, np.integer):
+        amap = amap.astype(float)
     for d in range(ignore_diags):
         amap = ctutils.fill_diag(amap, np.nan, d)
         if d != 0:
