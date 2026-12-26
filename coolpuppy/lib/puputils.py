@@ -268,10 +268,11 @@ def norm_coverage(snip):
         Normalized pileup.
 
     """
-    coverage = np.outer(snip["cov_start"], snip["cov_end"])
-    coverage = coverage / np.nanmean(coverage)
-    snip["data"] /= coverage
-    snip["data"][np.isnan(snip["data"])] = 0
+    coverage = np.outer(np.asarray(snip["cov_start"], dtype=float), snip["cov_end"])
+    mean = np.nanmean(coverage)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        normalized = snip["data"] / (coverage / mean)
+    snip["data"] = np.where(np.isfinite(normalized), normalized, 0)
     return snip
 
 
