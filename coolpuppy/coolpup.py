@@ -487,14 +487,13 @@ class CoordCreator:
         All paired columns (e.g. strand1 and strand2) are exchanged together with the
         coordinates, so annotations stay with their anchor."""
         intervals = intervals.reset_index(drop=True)
-        is_reversed = (intervals["chrom1"] == intervals["chrom2"]) & (
-            intervals["center1"] > intervals["center2"]
-        )
+        is_cis = intervals["chrom1"] == intervals["chrom2"]
+        is_reversed = is_cis & (intervals["center1"] > intervals["center2"])
         if not is_reversed.any():
             return intervals
         logger.info(
-            f"{is_reversed.sum()} cis pairs have the first anchor downstream of the "
-            "second, exchanging their anchors"
+            f"{is_reversed.sum()} of {is_cis.sum()} cis pairs in the features have the "
+            "first anchor downstream of the second; their anchors are exchanged"
         )
         swap = {}
         for col in intervals.columns:
@@ -1008,6 +1007,8 @@ class PileUpper:
         if self.trans:
             if self.view_df["chrom"].unique().shape[0] < 2:
                 raise ValueError("Trying to do trans with fewer than two chromosomes")
+            if self.CC.kind == "bedpe":
+                self._log_reversed_trans_pairs()
 
         if self.coverage_norm is True:
             self.coverage_norm = "cov_tot_raw"
@@ -1075,6 +1076,22 @@ class PileUpper:
             "cov_end": np.zeros((self.empty_outmap.shape[1])),
             "coordinates": [],
         }
+
+    def _log_reversed_trans_pairs(self):
+        """Report trans pairs with the first anchor on the later chromosome. They are
+        used as given, so asymmetric patterns can be mixed in both orientations."""
+        order = {chrom: i for i, chrom in enumerate(self.view_df["chrom"].unique())}
+        rank1 = self.CC.intervals["chrom1"].map(order)
+        rank2 = self.CC.intervals["chrom2"].map(order)
+        # Chromosomes that are not in the view are NaN, and are never counted
+        n_reversed = (rank1 > rank2).sum()
+        n_trans = n_reversed + (rank1 < rank2).sum()
+        if n_reversed > 0:
+            logger.info(
+                f"{n_reversed} of {n_trans} trans pairs in the features have the first "
+                "anchor on a later chromosome than the second; they are used as given, "
+                "with the first anchor in rows and the second in columns"
+            )
 
     def get_expected_trans(self, region1, region2):
         # Expected has each pair of regions only once, in either order

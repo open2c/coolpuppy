@@ -580,3 +580,26 @@ def test_trans_pairs_not_exchanged():
     pairs = _exchange_anchors(pairs, np.arange(5) >= 0)
     cc = CoordCreator(pairs, 1_000_000, features_format="bedpe", flank=0, trans=True)
     assert (cc.intervals["chrom1"] == "chr2").all()
+
+
+@pytest.mark.parametrize("trans", [False, True])
+@pytest.mark.parametrize("n_reversed", [0, 4])
+def test_reversed_pairs_are_logged(clr, caplog, trans, n_reversed):
+    pairs = _cis_pairs(n=10)
+    if trans:
+        pairs["chrom2"] = "chr2"
+        # Cis pairs and chromosomes outside of the view are not counted
+        other = pairs.iloc[:2].assign(chrom1=["chr1", "chr5"], chrom2="chr1")
+    else:
+        other = pairs.iloc[:0]
+    pairs = pd.concat([_exchange_anchors(pairs, np.arange(10) < n_reversed), other])
+    with caplog.at_level("INFO", logger="coolpuppy"):
+        pileup(
+            clr, pairs, features_format="bedpe", trans=trans, flank=3_000_000,
+            view_df=bf.make_viewframe(clr.chromsizes[:3]),
+        )
+    messages = [r.getMessage() for r in caplog.records if "first anchor" in r.getMessage()]
+    kind = "trans" if trans else "cis"
+    assert len(messages) == (n_reversed > 0)
+    if messages:
+        assert messages[0].startswith(f"{n_reversed} of 10 {kind} pairs")
