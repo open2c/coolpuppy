@@ -363,6 +363,8 @@ class CoordCreator:
             self.intervals["center2"] = (
                 self.intervals["start2"] + self.intervals["end2"]
             ) / 2
+            if not self.trans:
+                self.intervals = self._order_cis_anchors(self.intervals)
             self.intervals["distance"] = (
                 self.intervals["center2"] - self.intervals["center1"]
             )
@@ -476,6 +478,32 @@ class CoordCreator:
         else:
             intervals2d["kind"] = "ROI"
         return intervals2d
+
+    @staticmethod
+    def _order_cis_anchors(intervals):
+        """Exchange the anchors of cis pairs where the first one is downstream of the
+        second, since only the upper triangle of the matrix is used for cis pileups.
+
+        All paired columns (e.g. strand1 and strand2) are exchanged together with the
+        coordinates, so annotations stay with their anchor."""
+        intervals = intervals.reset_index(drop=True)
+        is_reversed = (intervals["chrom1"] == intervals["chrom2"]) & (
+            intervals["center1"] > intervals["center2"]
+        )
+        if not is_reversed.any():
+            return intervals
+        logger.info(
+            f"{is_reversed.sum()} cis pairs have the first anchor downstream of the "
+            "second, exchanging their anchors"
+        )
+        swap = {}
+        for col in intervals.columns:
+            if isinstance(col, str) and col.endswith("1"):
+                paired = col[:-1] + "2"
+                if paired in intervals.columns:
+                    swap[col], swap[paired] = paired, col
+        exchanged = intervals[is_reversed].rename(columns=swap)[intervals.columns]
+        return pd.concat([intervals[~is_reversed], exchanged]).sort_index()
 
     def _subset(self, df):
         if self.subset > 0 and self.subset < len(df):

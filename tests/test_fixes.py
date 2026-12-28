@@ -497,3 +497,86 @@ def test_trans_bedpe_anchor_order_expected(clr):
 def test_trans_bedpe_default_mindist(clr):
     # similar positions on different chromosomes are not a short distance
     assert _trans_pair(clr, ("chr1", 50), ("chr2", 52))["n"] == 1
+
+
+# --- cis pairs with the anchors in either order ---
+
+
+def _cis_pairs(n=60, seed=0):
+    rng = np.random.default_rng(seed)
+    res = 1_000_000
+    start1 = rng.integers(10, 60, n) * res
+    start2 = start1 + rng.integers(12, 60, n) * res
+    return pd.DataFrame(
+        {
+            "chrom1": "chr1",
+            "start1": start1,
+            "end1": start1 + res,
+            "chrom2": "chr1",
+            "start2": start2,
+            "end2": start2 + res,
+            "strand1": rng.choice(["+", "-"], n),
+            "strand2": rng.choice(["+", "-"], n),
+            "name": [f"pair{i}" for i in range(n)],
+        }
+    )
+
+
+def _exchange_anchors(pairs, rows):
+    pairs = pairs.copy()
+    for col in ["chrom", "start", "end", "strand"]:
+        one, two = pairs[f"{col}1"].copy(), pairs[f"{col}2"].copy()
+        pairs.loc[rows, f"{col}1"] = two[rows]
+        pairs.loc[rows, f"{col}2"] = one[rows]
+    return pairs
+
+
+@pytest.mark.parametrize("which", ["all", "half"])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {},
+        {"by_strand": True},
+        {"flip_negative_strand": True},
+        {"by_distance": True},
+        {"nshifts": 2, "seed": 1},
+        {"store_stripes": True},
+    ],
+    ids=lambda kwargs: "-".join(kwargs) or "plain",
+)
+def test_cis_bedpe_anchor_order(clr, which, kwargs):
+    pairs = _cis_pairs()
+    rows = np.arange(len(pairs)) % (1 if which == "all" else 2) == 0
+    exchanged = _exchange_anchors(pairs, rows)
+    assert (exchanged["start1"] > exchanged["start2"]).sum() == rows.sum()
+
+    kwargs = {"features_format": "bedpe", "flank": 3_000_000, **kwargs}
+    ref = pileup(clr, pairs, **kwargs)
+    pup = pileup(clr, exchanged, **kwargs)
+    assert np.isfinite(ref["data"].iloc[-1]).any()
+    assert pup["n"].tolist() == ref["n"].tolist()
+    for data, ref_data in zip(pup["data"], ref["data"]):
+        np.testing.assert_allclose(data, ref_data)
+
+
+def test_cis_bedpe_anchor_order_keeps_annotations():
+    pairs = _cis_pairs(n=10)
+    # A non-unique index, and columns that only look paired
+    pairs.index = [0] * len(pairs)
+    pairs["score1"] = np.arange(10)
+    exchanged = _exchange_anchors(pairs.reset_index(drop=True), np.arange(10) < 5)
+    exchanged.index = pairs.index
+    before = exchanged.copy()
+
+    cc_ref = CoordCreator(pairs, 1_000_000, features_format="bedpe", flank=0)
+    cc = CoordCreator(exchanged, 1_000_000, features_format="bedpe", flank=0)
+    pd.testing.assert_frame_equal(cc.intervals, cc_ref.intervals)
+    # The input is not modified
+    pd.testing.assert_frame_equal(exchanged, before)
+
+
+def test_trans_pairs_not_exchanged():
+    pairs = _cis_pairs(n=5).assign(chrom2="chr2")
+    pairs = _exchange_anchors(pairs, np.arange(5) >= 0)
+    cc = CoordCreator(pairs, 1_000_000, features_format="bedpe", flank=0, trans=True)
+    assert (cc.intervals["chrom1"] == "chr2").all()
