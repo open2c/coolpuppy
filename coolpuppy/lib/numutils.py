@@ -4,8 +4,8 @@ from cooltools import numutils as ctutils
 
 
 def _copy_array_halves(x):
-    cntr = int(np.floor(x.shape[1] / 2))
-    x[:, : (cntr + 1)] = np.fliplr(x[:, cntr:])
+    half = x.shape[1] // 2
+    x[:, :half] = np.fliplr(x[:, x.shape[1] - half :])
     return x
 
 
