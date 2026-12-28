@@ -591,28 +591,18 @@ class CoordCreator:
         ].reset_index(drop=True)
 
     def _filter_func_trans_pairs(self, intervals, region1, region2):
+        # Only pairs with the first anchor in region1 and the second in region2. Pairs in
+        # the opposite order are piled up separately, with the two regions swapped
         chrom1, start1, end1 = region1
         chrom2, start2, end2 = region2
-        return pd.concat(
-            [
-                intervals[
-                    (intervals["chrom1"] == chrom1)
-                    & (intervals["chrom2"] == chrom2)
-                    & (intervals["start1"] >= start1)
-                    & (intervals["end1"] < end1)
-                    & (intervals["start2"] >= start2)
-                    & (intervals["end2"] < end2)
-                ].reset_index(drop=True),
-                intervals[
-                    (intervals["chrom2"] == chrom1)
-                    & (intervals["chrom1"] == chrom2)
-                    & (intervals["start2"] >= start1)
-                    & (intervals["end2"] < end1)
-                    & (intervals["start1"] >= start2)
-                    & (intervals["end1"] < end2)
-                ].reset_index(drop=True),
-            ]
-        )
+        return intervals[
+            (intervals["chrom1"] == chrom1)
+            & (intervals["chrom2"] == chrom2)
+            & (intervals["start1"] >= start1)
+            & (intervals["end1"] < end1)
+            & (intervals["start2"] >= start2)
+            & (intervals["end2"] < end2)
+        ].reset_index(drop=True)
 
     def filter_func_trans_pairs(self, region1, region2):
         return partial(self._filter_func_trans_pairs, region1=region1, region2=region2)
@@ -1058,9 +1048,11 @@ class PileUpper:
         }
 
     def get_expected_trans(self, region1, region2):
+        # Expected has each pair of regions only once, in either order
+        reg1, reg2 = self.expected_df["region1"], self.expected_df["region2"]
         exp_value = self.expected_df.loc[
-            (self.expected_df["region1"] == region1)
-            & (self.expected_df["region2"] == region2),
+            ((reg1 == region1) & (reg2 == region2))
+            | ((reg1 == region2) & (reg2 == region1)),
             self.expected_value_col,
         ].item()
         return exp_value
@@ -1517,6 +1509,9 @@ class PileUpper:
                 ):
                     regions1.append(region1)
                     regions2.append(region2)
+            if self.kind == "bedpe":
+                # The anchors of a pair can be in either order
+                regions1, regions2 = regions1 + regions2, regions2 + regions1
         else:
             regions1 = self.view_df.index
             regions2 = regions1
