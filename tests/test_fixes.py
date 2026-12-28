@@ -8,6 +8,7 @@ from functools import partial
 
 import bioframe as bf
 import cooler
+import cooltools
 import h5py
 import matplotlib
 import numpy as np
@@ -455,3 +456,44 @@ def test_few_skipped_regions_only_info(clr, regions, caplog):
     assert len(skipped) == 1
     assert skipped[0].getMessage().startswith("1 regions of interest")
     assert skipped[0].levelname == "INFO"
+
+
+# --- trans pairs with the anchors in either order ---
+
+
+def _trans_pair(clr, a, b, **kwargs):
+    res = clr.binsize
+    df = pd.DataFrame(
+        {"chrom1": [a[0]], "start1": [a[1] * res], "end1": [(a[1] + 1) * res],
+         "chrom2": [b[0]], "start2": [b[1] * res], "end2": [(b[1] + 1) * res]}
+    )
+    view = bf.make_viewframe(clr.chromsizes[:3])
+    return pileup(clr, df, features_format="bedpe", view_df=view, trans=True,
+                  flank=3 * res, **kwargs).iloc[-1]
+
+
+@pytest.mark.parametrize("a, b", [(("chr1", 40), ("chr2", 90)), (("chr2", 90), ("chr1", 40)),
+                                  (("chr3", 20), ("chr1", 190))])
+def test_trans_bedpe_anchor_order(clr, a, b):
+    # rows are the first anchor and columns the second one, as given
+    def window(x):
+        return (x[0], (x[1] - 3) * clr.binsize, (x[1] + 4) * clr.binsize)
+
+    truth = clr.matrix().fetch(window(a), window(b))
+    assert np.nansum(truth) > 0
+    pup = _trans_pair(clr, a, b)
+    assert pup["n"] == 1
+    np.testing.assert_allclose(np.nan_to_num(pup["data"]), np.nan_to_num(truth))
+
+
+def test_trans_bedpe_anchor_order_expected(clr):
+    exp = cooltools.expected_trans(clr, view_df=bf.make_viewframe(clr.chromsizes[:3]))
+    value = exp.set_index(["region1", "region2"]).loc[("chr1", "chr2"), "balanced.avg"]
+    plain = _trans_pair(clr, ("chr2", 90), ("chr1", 40))
+    ooe = _trans_pair(clr, ("chr2", 90), ("chr1", 40), expected_df=exp)
+    np.testing.assert_allclose(np.nan_to_num(ooe["data"]), np.nan_to_num(plain["data"] / value))
+
+
+def test_trans_bedpe_default_mindist(clr):
+    # similar positions on different chromosomes are not a short distance
+    assert _trans_pair(clr, ("chr1", 50), ("chr2", 52))["n"] == 1
