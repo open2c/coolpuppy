@@ -492,3 +492,8 @@ def test_trans_bedpe_anchor_order_expected(clr):
     plain = _trans_pair(clr, ("chr2", 90), ("chr1", 40))
     ooe = _trans_pair(clr, ("chr2", 90), ("chr1", 40), expected_df=exp)
     np.testing.assert_allclose(np.nan_to_num(ooe["data"]), np.nan_to_num(plain["data"] / value))
+
+
+def test_trans_bedpe_default_mindist(clr):
+    # similar positions on different chromosomes are not a short distance
+    assert _trans_pair(clr, ("chr1", 50), ("chr2", 52))["n"] == 1

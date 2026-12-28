@@ -291,7 +291,8 @@ class CoordCreator:
         self.nshifts = nshifts
         self.trans = trans
         if mindist == "auto":
-            self.mindist = 2 * self.flank + 2 * self.resolution
+            # Distance is not defined for trans pairs
+            self.mindist = 0 if self.trans else 2 * self.flank + 2 * self.resolution
         else:
             self.mindist = mindist
             if self.trans:
