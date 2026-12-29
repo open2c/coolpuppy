@@ -1,4 +1,6 @@
 # -*- coding: utf-8 -*-
+import warnings
+
 import numpy as np
 from cooltools import numutils as ctutils
 
@@ -66,7 +68,10 @@ def get_enrichment(amap, n):
     amap : 2D array
         Pileup.
     n : int
-        Side of the central square to use.
+        Side of the central square to use. Has to be odd for pileups with an odd
+        size (all pileups created by coolpuppy), otherwise the square can't be
+        centered. Even values are rounded up to the next odd number with a warning,
+        and will raise an error in a future version.
 
     Returns
     -------
@@ -74,10 +79,19 @@ def get_enrichment(amap, n):
         Mean of the pixels in the central square.
 
     """
-    c = amap.shape[0] // 2
-    if c < n:
-        raise ValueError(f"Central pixel value {n} is too large, can be maximum {c}")
-    return np.nanmean(amap[c - n // 2 : c + n // 2 + 1, c - n // 2 : c + n // 2 + 1])
+    if not 1 <= n <= min(amap.shape):
+        raise ValueError(f"Central square side must be between 1 and {min(amap.shape)}")
+    if n % 2 == 0 and all(size % 2 == 1 for size in amap.shape):
+        warnings.warn(
+            f"A central square with an even side ({n}) can't be centered in a pileup "
+            f"with an odd size, using {n + 1} instead. Even values will raise an "
+            "error in a future version",
+            FutureWarning,
+            stacklevel=2,
+        )
+        n += 1
+    row, col = ((size - n) // 2 for size in amap.shape)
+    return np.nanmean(amap[row : row + n, col : col + n])
 
 
 def _flank_pixels(size, flank):

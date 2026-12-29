@@ -197,7 +197,7 @@ def parse_args_plotpuppy():
         type=int,
         required=False,
         default=3,
-        help="""How many central pixels to consider when calculating enrichment for off-diagonal pileups.""",
+        help="""How many central pixels to consider when calculating enrichment for off-diagonal pileups. Has to be odd, even values are deprecated and rounded up to the next odd number.""",
     )
     parser.add_argument(
         "--ignore_central",
