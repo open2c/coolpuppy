@@ -52,8 +52,9 @@ def get_score(pup, center=3, ignore_central=3):
         Series or dict with pileup in 'data' and annotations in other keys.
         Will correctly calculate enrichment score with annotations in 'local' (book),
         'rescale' (bool) and 'rescale_flank' (float)
-    enrichment : int, optional
+    center : int, optional
         Passed to 'get_enrichment' to calculate the average strength of central pixels.
+        Has to be odd, even values are deprecated and rounded up.
         The default is 3.
     ignore_central : int, optional
         How many central bins to ignore for calculation of insulation in local pileups.
