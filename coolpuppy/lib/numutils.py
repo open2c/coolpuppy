@@ -4,8 +4,8 @@ from cooltools import numutils as ctutils
 
 
 def _copy_array_halves(x):
-    cntr = int(np.floor(x.shape[1] / 2))
-    x[:, : (cntr + 1)] = np.fliplr(x[:, cntr:])
+    half = x.shape[1] // 2
+    x[:, :half] = np.fliplr(x[:, x.shape[1] - half :])
     return x
 
 
@@ -137,15 +137,13 @@ def get_domain_score(amap, flank=1):
 
     """
     c = _flank_pixels(amap.shape[0], flank)
-    inner = amap.shape[0] - 2 * c
-    central = np.nansum(amap[c:-c, c:-c])
-    top = np.nansum(amap[:c, c:-c])
-    right = np.nansum(amap[c:-c, -c:])
-    # Normalise by area: with flank=1 the central square and the two flanking
-    # rectangles have the same area, so this equals central / (top + right) * 2
-    central_area = inner * inner
-    flank_area = c * inner
-    return (central / central_area) / ((top + right) / (2 * flank_area))
+    central = np.nanmean(amap[c:-c, c:-c])
+    top = amap[:c, c:-c]
+    right = amap[c:-c, -c:]
+    count = np.count_nonzero(~np.isnan(top)) + np.count_nonzero(~np.isnan(right))
+    if count == 0:
+        return np.nan
+    return central / ((np.nansum(top) + np.nansum(right)) / count)
 
 
 def get_insulation_strength(amap, ignore_central=0, ignore_diags=2):
@@ -165,6 +163,8 @@ def get_insulation_strength(amap, ignore_central=0, ignore_diags=2):
         Insulation strength.
 
     """
+    if ignore_diags and np.issubdtype(amap.dtype, np.integer):
+        amap = amap.astype(float)
     for d in range(ignore_diags):
         amap = ctutils.fill_diag(amap, np.nan, d)
         if d != 0:

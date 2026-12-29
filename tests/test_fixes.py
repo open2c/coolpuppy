@@ -8,6 +8,7 @@ from functools import partial
 
 import bioframe as bf
 import cooler
+import cooltools
 import h5py
 import matplotlib
 import numpy as np
@@ -455,3 +456,150 @@ def test_few_skipped_regions_only_info(clr, regions, caplog):
     assert len(skipped) == 1
     assert skipped[0].getMessage().startswith("1 regions of interest")
     assert skipped[0].levelname == "INFO"
+
+
+# --- trans pairs with the anchors in either order ---
+
+
+def _trans_pair(clr, a, b, **kwargs):
+    res = clr.binsize
+    df = pd.DataFrame(
+        {"chrom1": [a[0]], "start1": [a[1] * res], "end1": [(a[1] + 1) * res],
+         "chrom2": [b[0]], "start2": [b[1] * res], "end2": [(b[1] + 1) * res]}
+    )
+    view = bf.make_viewframe(clr.chromsizes[:3])
+    return pileup(clr, df, features_format="bedpe", view_df=view, trans=True,
+                  flank=3 * res, **kwargs).iloc[-1]
+
+
+@pytest.mark.parametrize("a, b", [(("chr1", 40), ("chr2", 90)), (("chr2", 90), ("chr1", 40)),
+                                  (("chr3", 20), ("chr1", 190))])
+def test_trans_bedpe_anchor_order(clr, a, b):
+    # rows are the first anchor and columns the second one, as given
+    def window(x):
+        return (x[0], (x[1] - 3) * clr.binsize, (x[1] + 4) * clr.binsize)
+
+    truth = clr.matrix().fetch(window(a), window(b))
+    assert np.nansum(truth) > 0
+    pup = _trans_pair(clr, a, b)
+    assert pup["n"] == 1
+    np.testing.assert_allclose(np.nan_to_num(pup["data"]), np.nan_to_num(truth))
+
+
+def test_trans_bedpe_anchor_order_expected(clr):
+    exp = cooltools.expected_trans(clr, view_df=bf.make_viewframe(clr.chromsizes[:3]))
+    value = exp.set_index(["region1", "region2"]).loc[("chr1", "chr2"), "balanced.avg"]
+    plain = _trans_pair(clr, ("chr2", 90), ("chr1", 40))
+    ooe = _trans_pair(clr, ("chr2", 90), ("chr1", 40), expected_df=exp)
+    np.testing.assert_allclose(np.nan_to_num(ooe["data"]), np.nan_to_num(plain["data"] / value))
+
+
+def test_trans_bedpe_default_mindist(clr):
+    # similar positions on different chromosomes are not a short distance
+    assert _trans_pair(clr, ("chr1", 50), ("chr2", 52))["n"] == 1
+
+
+# --- cis pairs with the anchors in either order ---
+
+
+def _cis_pairs(n=60, seed=0):
+    rng = np.random.default_rng(seed)
+    res = 1_000_000
+    start1 = rng.integers(10, 60, n) * res
+    start2 = start1 + rng.integers(12, 60, n) * res
+    return pd.DataFrame(
+        {
+            "chrom1": "chr1",
+            "start1": start1,
+            "end1": start1 + res,
+            "chrom2": "chr1",
+            "start2": start2,
+            "end2": start2 + res,
+            "strand1": rng.choice(["+", "-"], n),
+            "strand2": rng.choice(["+", "-"], n),
+            "name": [f"pair{i}" for i in range(n)],
+        }
+    )
+
+
+def _exchange_anchors(pairs, rows):
+    pairs = pairs.copy()
+    for col in ["chrom", "start", "end", "strand"]:
+        one, two = pairs[f"{col}1"].copy(), pairs[f"{col}2"].copy()
+        pairs.loc[rows, f"{col}1"] = two[rows]
+        pairs.loc[rows, f"{col}2"] = one[rows]
+    return pairs
+
+
+@pytest.mark.parametrize("which", ["all", "half"])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {},
+        {"by_strand": True},
+        {"flip_negative_strand": True},
+        {"by_distance": True},
+        {"nshifts": 2, "seed": 1},
+        {"store_stripes": True},
+    ],
+    ids=lambda kwargs: "-".join(kwargs) or "plain",
+)
+def test_cis_bedpe_anchor_order(clr, which, kwargs):
+    pairs = _cis_pairs()
+    rows = np.arange(len(pairs)) % (1 if which == "all" else 2) == 0
+    exchanged = _exchange_anchors(pairs, rows)
+    assert (exchanged["start1"] > exchanged["start2"]).sum() == rows.sum()
+
+    kwargs = {"features_format": "bedpe", "flank": 3_000_000, **kwargs}
+    ref = pileup(clr, pairs, **kwargs)
+    pup = pileup(clr, exchanged, **kwargs)
+    assert np.isfinite(ref["data"].iloc[-1]).any()
+    assert pup["n"].tolist() == ref["n"].tolist()
+    for data, ref_data in zip(pup["data"], ref["data"]):
+        np.testing.assert_allclose(data, ref_data)
+
+
+def test_cis_bedpe_anchor_order_keeps_annotations():
+    pairs = _cis_pairs(n=10)
+    # A non-unique index, and columns that only look paired
+    pairs.index = [0] * len(pairs)
+    pairs["score1"] = np.arange(10)
+    exchanged = _exchange_anchors(pairs.reset_index(drop=True), np.arange(10) < 5)
+    exchanged.index = pairs.index
+    before = exchanged.copy()
+
+    cc_ref = CoordCreator(pairs, 1_000_000, features_format="bedpe", flank=0)
+    cc = CoordCreator(exchanged, 1_000_000, features_format="bedpe", flank=0)
+    pd.testing.assert_frame_equal(cc.intervals, cc_ref.intervals)
+    # The input is not modified
+    pd.testing.assert_frame_equal(exchanged, before)
+
+
+def test_trans_pairs_not_exchanged():
+    pairs = _cis_pairs(n=5).assign(chrom2="chr2")
+    pairs = _exchange_anchors(pairs, np.arange(5) >= 0)
+    cc = CoordCreator(pairs, 1_000_000, features_format="bedpe", flank=0, trans=True)
+    assert (cc.intervals["chrom1"] == "chr2").all()
+
+
+@pytest.mark.parametrize("trans", [False, True])
+@pytest.mark.parametrize("n_reversed", [0, 4])
+def test_reversed_pairs_are_logged(clr, caplog, trans, n_reversed):
+    pairs = _cis_pairs(n=10)
+    if trans:
+        pairs["chrom2"] = "chr2"
+        # Cis pairs and chromosomes outside of the view are not counted
+        other = pairs.iloc[:2].assign(chrom1=["chr1", "chr5"], chrom2="chr1")
+    else:
+        other = pairs.iloc[:0]
+    pairs = pd.concat([_exchange_anchors(pairs, np.arange(10) < n_reversed), other])
+    with caplog.at_level("INFO", logger="coolpuppy"):
+        pileup(
+            clr, pairs, features_format="bedpe", trans=trans, flank=3_000_000,
+            view_df=bf.make_viewframe(clr.chromsizes[:3]),
+        )
+    messages = [r.getMessage() for r in caplog.records if "first anchor" in r.getMessage()]
+    kind = "trans" if trans else "cis"
+    assert len(messages) == (n_reversed > 0)
+    if messages:
+        assert messages[0].startswith(f"{n_reversed} of 10 {kind} pairs")
