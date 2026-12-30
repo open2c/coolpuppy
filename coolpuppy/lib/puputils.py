@@ -272,7 +272,12 @@ def norm_coverage(snip):
     mean = np.nanmean(coverage)
     with np.errstate(divide="ignore", invalid="ignore"):
         normalized = snip["data"] / (coverage / mean)
-    snip["data"] = np.where(np.isfinite(normalized), normalized, 0)
+    # Preserve the existing 0/0 convention, but exclude unnormalizable
+    # contacts from downstream averages, even when all coverage is zero.
+    missing = (coverage == 0) & (snip["data"] != 0) & ~np.isnan(snip["data"])
+    normalized[np.isnan(normalized)] = 0
+    normalized[missing | np.isinf(normalized)] = np.nan
+    snip["data"] = normalized
     return snip
 
 
